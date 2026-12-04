@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "omok-web",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "web", "start"],
+      "port": 5173
+    }
+  ]
+}

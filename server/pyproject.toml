@@ -1,0 +1,25 @@
+[project]
+name = "omok-web-server"
+version = "0.1.0"
+description = "omok-web local AI server (FastAPI) on top of the omok-ai engine"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115",
+    "numpy>=2.0",
+    "omok-rules",
+    "torch>=2.9",
+    "uvicorn>=0.30",
+]
+
+# omok-ai/train/pyproject.toml 과 같은 설정: RTX 50 시리즈는 CUDA 12.8 이상 빌드가 필요
+[tool.uv.sources]
+torch = { index = "pytorch-cu130" }
+omok-rules = { path = "../omok-ai/omok_rules/python" }
+
+[[tool.uv.index]]
+name = "pytorch-cu130"
+url = "https://download.pytorch.org/whl/cu130"
+explicit = true
+
+[tool.uv]
+package = false

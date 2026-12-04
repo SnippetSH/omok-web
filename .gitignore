@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.venv/
+__pycache__/
+*.tsbuildinfo
+# 모델 가중치는 직접 넣는다 (server/main.py 의 find_model_dir 참고)
+server/models/
+docs
