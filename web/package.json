@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "server": "uv run --project ../server uvicorn main:app --app-dir ../server --host 127.0.0.1 --port 8010",
+    "model": "uv run --project ../server python ../server/pick_model.py",
     "start": "concurrently -k -n api,web -c gray,green \"npm run server\" \"npm run dev\"",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview"

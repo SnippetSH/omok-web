@@ -20,12 +20,13 @@ export const NO_SESSION: Session = Promise.resolve(null);
 
 const JSON_HEADERS = { "Content-Type": "application/json" };
 
-/** 새 판의 세션을 발급받는다. 서버가 세션별로 판 상태를 기록한다 (server/main.py). 실패해도 reject 하지 않는다. */
-export function createSession(human: number): Session {
+/** 새 판의 세션을 발급받는다. 서버가 세션별로 판 상태를 기록한다 (server/main.py). 실패해도 reject 하지 않는다.
+ * 난이도는 여기서 정해져 세션에 적힌다. 상대할 모델도 서버가 이때 고른다 (어느 모델인지는 알려 주지 않는다). */
+export function createSession(human: number, level: string): Session {
   return fetch("/api/session", {
     method: "POST",
     headers: JSON_HEADERS,
-    body: JSON.stringify({ human }),
+    body: JSON.stringify({ human, level }),
     signal: AbortSignal.timeout(3000), // 서버가 답이 없어도 첫 수가 오래 막히지 않게
   })
     .then((res) => (res.ok ? res.json() : null))
@@ -43,9 +44,11 @@ export function syncSession(session: Session, moves: number[]): void {
     .catch(() => {});
 }
 
-/** 지금까지의 수순을 보내고 AI 의 다음 수를 받는다. 중간 상태는 onEvent 로 온다. */
+/** 지금까지의 수순을 보내고 AI 의 다음 수를 받는다. 중간 상태는 onEvent 로 온다.
+ * 난이도는 세션에 적힌 것이 쓰인다. level 은 세션을 못 받았을 때만 서버가 본다. */
 export async function requestMove(
   session: Session,
+  level: string,
   moves: number[],
   onEvent: (e: AiEvent) => void,
   signal: AbortSignal,
@@ -54,7 +57,7 @@ export async function requestMove(
   const res = await fetch("/api/move", {
     method: "POST",
     headers: JSON_HEADERS,
-    body: JSON.stringify(id ? { moves, session: id } : { moves }),
+    body: JSON.stringify(id ? { moves, session: id } : { moves, level }),
     signal,
   });
   if (!res.ok || !res.body) {

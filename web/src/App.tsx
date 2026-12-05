@@ -1,10 +1,10 @@
 import { useRef, useState } from "react";
 import GameScreen from "./components/GameScreen";
 import StartScreen from "./components/StartScreen";
-import { FADE_MS } from "./config";
+import { FADE_MS, saveLevel, type Level } from "./config";
 import type { Stone } from "./rules";
 
-type View = { view: "start" } | { view: "game"; human: Stone };
+type View = { view: "start" } | { view: "game"; human: Stone; level: Level };
 type Layer = View & { id: number; entering: boolean };
 
 export default function App() {
@@ -21,15 +21,22 @@ export default function App() {
     }, FADE_MS);
   };
 
+  /** 새 판: 고른 난이도는 다음에 고를 때의 기본값으로 기억해 둔다 */
+  const start = (human: Stone, level: Level) => {
+    saveLevel(level);
+    show({ view: "game", human, level });
+  };
+
   return layers.map((l) => (
     <div key={l.id} className={l.entering ? "animate-fade-in fixed inset-0 z-30 overflow-auto" : ""}>
       {l.view === "start" ? (
-        <StartScreen onPick={(human) => show({ view: "game", human })} />
+        <StartScreen onStart={start} />
       ) : (
         <GameScreen
           human={l.human}
+          level={l.level}
           onHome={() => show({ view: "start" })}
-          onRetry={() => show({ view: "game", human: l.human })}
+          onRetry={start}
         />
       )}
     </div>

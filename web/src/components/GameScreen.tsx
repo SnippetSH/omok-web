@@ -1,19 +1,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { NO_SESSION, createSession, requestMove, syncSession } from "../api";
-import { RESULT_DELAY, SMIRK_EMOJI, SMIRK_THRESHOLD } from "../config";
+import { RESULT_DELAY, SMIRK_EMOJI, SMIRK_THRESHOLD, levelLabel, type Level } from "../config";
 import { BLACK, N, WHITE, boardOf, forbiddenKind, isWin, loadRules, type Stone } from "../rules";
 import Board from "./Board";
+import NewGameModal from "./NewGameModal";
 import WinRateBar from "./WinRateBar";
 import { BackButton, Modal, PillButton, RetryButton, StoneButton, TextButton, UndoButton } from "./ui";
 
 type Props = {
   human: Stone;
+  /** 이 판의 난이도. 판 도중에는 바뀌지 않는다 (새 판을 시작할 때만 고른다) */
+  level: Level;
   onHome: () => void;
-  /** 같은 돌 색으로 새 판 (부모가 key 를 바꿔 이 화면을 새로 만든다) */
-  onRetry: () => void;
+  /** 고른 돌 색 / 난이도로 새 판 (부모가 이 화면을 새로 만든다) */
+  onRetry: (human: Stone, level: Level) => void;
 };
 
-export default function GameScreen({ human, onHome, onRetry }: Props) {
+export default function GameScreen({ human, level, onHome, onRetry }: Props) {
   const [moves, setMoves] = useState<number[]>([]);
   const [winner, setWinner] = useState<number | null>(null); // 1 흑 / -1 백 / 0 무승부 / null 진행 중
   const [visits, setVisits] = useState<Record<string, number> | null>(null);
@@ -47,6 +50,7 @@ export default function GameScreen({ human, onHome, onRetry }: Props) {
       setThinking(true);
       requestMove(
         session.current,
+        level,
         current,
         (ev) => {
           if (ac.signal.aborted) return;
@@ -71,16 +75,16 @@ export default function GameScreen({ human, onHome, onRetry }: Props) {
         setNotice(e instanceof TypeError ? "AI 서버에 연결하지 못했습니다" : String((e as Error).message ?? e));
       });
     },
-    [finish],
+    [finish, level],
   );
 
   // 시작: 세션을 발급받고 규칙 wasm 을 불러온다. 내가 백이면 AI 가 먼저 둔다
   useEffect(() => {
-    session.current = createSession(human);
+    session.current = createSession(human, level);
     loadRules().then(() => setRulesReady(true));
     if (human === WHITE) askAi([]);
     return () => abortRef.current?.abort();
-  }, [human, askAi]);
+  }, [human, level, askAi]);
 
   useEffect(() => {
     if (!notice) return;
@@ -162,6 +166,7 @@ export default function GameScreen({ human, onHome, onRetry }: Props) {
         <div className="mt-3 flex justify-center">
           <UndoButton onClick={undo} disabled={!canUndo} />
         </div>
+        <p className="mt-4 text-center font-display text-sm tracking-wide text-[#999999]">{levelLabel(level)}</p>
       </div>
 
       <Modal open={modal === "quit"} align="bottom" onClose={() => setModal(null)}>
@@ -172,17 +177,8 @@ export default function GameScreen({ human, onHome, onRetry }: Props) {
         </section>
       </Modal>
 
-      <Modal open={modal === "retry"} onClose={() => setModal(null)}>
-        <div className="flex flex-col items-center gap-14">
-          <section className="flex w-[262px] flex-col items-center gap-6 rounded-lg bg-white px-5 pt-7 pb-6">
-            <h2 className="text-2xl">Retry Game?</h2>
-            <PillButton onClick={onRetry}>RETRY</PillButton>
-          </section>
-          <TextButton light onClick={() => setModal(null)}>
-            Back
-          </TextButton>
-        </div>
-      </Modal>
+      {/* 새 판: 난이도와 돌 색을 다시 고른다 (지금 두던 난이도가 골라져 있다) */}
+      <NewGameModal open={modal === "retry"} title="Retry Game?" level={level} onStart={onRetry} onBack={() => setModal(null)} />
 
       <Modal open={modal === "result"} onClose={() => setModal(null)}>
         <div className="flex flex-col items-center gap-8">
@@ -190,7 +186,7 @@ export default function GameScreen({ human, onHome, onRetry }: Props) {
           <h2 className={`font-display text-4xl ${winner === human ? "text-win" : "text-white"}`}>
             {winner === human ? "YOU WIN !" : winner === 0 ? "DRAW" : "YOU LOSE"}
           </h2>
-          <PillButton onClick={onRetry}>RETRY</PillButton>
+          <PillButton onClick={() => setModal("retry")}>RETRY</PillButton>
           <TextButton light onClick={onHome}>
             Home
           </TextButton>
