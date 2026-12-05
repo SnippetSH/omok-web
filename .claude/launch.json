@@ -4,8 +4,21 @@
     {
       "name": "omok-web",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["--prefix", "web", "start"],
+      "runtimeArgs": [
+        "--prefix",
+        "web",
+        "start"
+      ],
       "port": 5173
+    },
+    {
+      "name": "omok-web-dev",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "cd web && OMOK_DB=../server/data/omok.dev.sqlite3 OMOK_API_PORT=8011 OMOK_WEB_PORT=5174 npx concurrently -k -n api,web -c gray,green \"uv run --project ../server uvicorn main:app --app-dir ../server --host 127.0.0.1 --port 8011\" \"vite\""
+      ],
+      "port": 5174
     }
   ]
 }
