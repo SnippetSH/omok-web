@@ -20,13 +20,29 @@ export const NO_SESSION: Session = Promise.resolve(null);
 
 const JSON_HEADERS = { "Content-Type": "application/json" };
 
+const PLAYER_KEY = "omok.player";
+/** 이 브라우저의 플레이어 id. 처음 한 번 무작위로 만들어 브라우저에 저장해 두고 계속 쓴다 (서버가 판을 플레이어별로 모을 때 쓴다).
+ * 로그인이 아니라 브라우저 단위 구분이다. 저장이 막힌 브라우저면 null — 그 판은 플레이어 없이 기록된다. */
+function playerId(): string | null {
+  try {
+    let id = localStorage.getItem(PLAYER_KEY);
+    if (!id) {
+      id = crypto.randomUUID();
+      localStorage.setItem(PLAYER_KEY, id);
+    }
+    return id;
+  } catch {
+    return null;
+  }
+}
+
 /** 새 판의 세션을 발급받는다. 서버가 세션별로 판 상태를 기록한다 (server/main.py). 실패해도 reject 하지 않는다.
- * 난이도는 여기서 정해져 세션에 적힌다. 상대할 모델도 서버가 이때 고른다 (어느 모델인지는 알려 주지 않는다). */
-export function createSession(human: number, level: string): Session {
+ * 난이도와 블라인드 여부는 여기서 정해져 세션에 적힌다. 상대할 모델도 서버가 이때 고른다 (어느 모델인지는 알려 주지 않는다). */
+export function createSession(human: number, level: string, blind: boolean): Session {
   return fetch("/api/session", {
     method: "POST",
     headers: JSON_HEADERS,
-    body: JSON.stringify({ human, level }),
+    body: JSON.stringify({ human, level, blind, player: playerId() }),
     signal: AbortSignal.timeout(3000), // 서버가 답이 없어도 첫 수가 오래 막히지 않게
   })
     .then((res) => (res.ok ? res.json() : null))
@@ -40,6 +56,16 @@ export function syncSession(session: Session, moves: number[]): void {
     .then((id) => {
       if (!id) return;
       return fetch(`/api/session/${id}`, { method: "PUT", headers: JSON_HEADERS, body: JSON.stringify({ moves }), keepalive: true });
+    })
+    .catch(() => {});
+}
+
+/** 블라인드 판에서 힌트를 한 번 썼다고 서버에 알린다. 기록용이라 결과를 기다리지 않는다 (횟수 제한은 화면이 센다). */
+export function recordHint(session: Session): void {
+  void session
+    .then((id) => {
+      if (!id) return;
+      return fetch(`/api/session/${id}/hint`, { method: "POST", keepalive: true });
     })
     .catch(() => {});
 }

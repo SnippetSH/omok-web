@@ -19,25 +19,43 @@ export const LEVELS = [
   { id: "low", label: "EASY" },
   { id: "lowest", label: "VERY EASY" },
 ] as const;
-export type Level = (typeof LEVELS)[number]["id"];
+/** 블라인드 (돌 색과 수순 번호를 가리고 두는 판) 의 난이도. 둘 다 AI 가 VCF (연속 사로 이기는 수순) 를 보지 않는다:
+ * lowest 는 탐색 없이 5목 완성 / 사 막기만, mcts30 은 거기에 탐색 30회 */
+export const BLIND_LEVELS = [
+  { id: "mcts30", label: "HARD" },
+  { id: "lowest", label: "EASY" },
+] as const;
+export type Level = (typeof LEVELS)[number]["id"] | (typeof BLIND_LEVELS)[number]["id"];
+export const levelsOf = (blind: boolean): readonly { id: Level; label: string }[] => (blind ? BLIND_LEVELS : LEVELS);
 /** 고른 적이 없을 때의 난이도 */
-export const DEFAULT_LEVEL: Level = "mid";
-export const levelLabel = (level: Level) => LEVELS.find((l) => l.id === level)!.label;
+export const defaultLevel = (blind: boolean): Level => (blind ? "lowest" : "mid");
+export const levelLabel = (level: Level, blind: boolean) => levelsOf(blind).find((l) => l.id === level)?.label ?? level;
 
+/** 블라인드 한 판에 쓸 수 있는 힌트 횟수 (server/main.py 의 HINTS 와 같은 값) */
+export const HINTS = 3;
+
+// 지난번에 고른 것 (브라우저에 저장해 둔다). 난이도는 일반 / 블라인드를 따로 기억한다
 const LEVEL_KEY = "omok.level";
-/** 지난번에 고른 난이도 (브라우저에 저장해 둔다). 없으면 DEFAULT_LEVEL */
-export function savedLevel(): Level {
+const BLIND_LEVEL_KEY = "omok.blindLevel";
+const read = (key: string): string | null => {
   try {
-    const v = localStorage.getItem(LEVEL_KEY);
-    return LEVELS.find((l) => l.id === v)?.id ?? DEFAULT_LEVEL;
+    return localStorage.getItem(key);
   } catch {
-    return DEFAULT_LEVEL;
+    return null;
   }
-}
-export function saveLevel(level: Level): void {
+};
+const write = (key: string, value: string): void => {
   try {
-    localStorage.setItem(LEVEL_KEY, level);
+    localStorage.setItem(key, value);
   } catch {
     // 저장이 막힌 브라우저: 다음에 기본값으로 뜰 뿐이다
   }
+};
+/** 지난번에 고른 난이도. 없으면 defaultLevel */
+export function savedLevel(blind: boolean): Level {
+  const v = read(blind ? BLIND_LEVEL_KEY : LEVEL_KEY);
+  return levelsOf(blind).find((l) => l.id === v)?.id ?? defaultLevel(blind);
+}
+export function saveLevel(level: Level, blind: boolean): void {
+  write(blind ? BLIND_LEVEL_KEY : LEVEL_KEY, level);
 }

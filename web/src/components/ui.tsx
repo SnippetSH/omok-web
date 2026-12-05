@@ -123,13 +123,43 @@ export function UndoButton({ onClick, disabled }: { onClick: () => void; disable
   );
 }
 
-/** 바둑돌 모양 버튼: 검은 돌 안에 짧은 글자 (시작화면의 Go, 나가기 확인의 Ok) */
-export function StoneButton({ children, onClick, size = 68 }: { children: ReactNode; onClick: () => void; size?: number }) {
+/** 보드 아래의 힌트 버튼 (블라인드 판). left: 남은 횟수 */
+export function HintButton({ onClick, disabled, left }: { onClick: () => void; disabled: boolean; left: number }) {
+  return (
+    <button
+      onClick={onClick}
+      disabled={disabled}
+      aria-label={`힌트 (남은 횟수 ${left})`}
+      className="flex h-11 items-center gap-2 rounded-full border-[1.5px] border-ink bg-white px-6 font-display text-base tracking-wide text-ink active:translate-y-px disabled:cursor-default disabled:opacity-30"
+    >
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z" />
+        <circle cx="12" cy="12" r="3" />
+      </svg>
+      HINT {left}
+    </button>
+  );
+}
+
+/** 바둑돌 모양 버튼: 검은 돌 안에 짧은 글자 (시작화면의 Go, 나가기 확인의 Ok). white 면 흰 돌 */
+export function StoneButton({
+  children,
+  onClick,
+  size = 68,
+  white,
+}: {
+  children: ReactNode;
+  onClick: () => void;
+  size?: number;
+  white?: boolean;
+}) {
   return (
     <button
       onClick={onClick}
       style={{ width: size, height: size, fontSize: size * 0.42 }}
-      className="flex shrink-0 items-center justify-center rounded-full bg-ink font-display leading-none text-white active:translate-y-px"
+      className={`flex shrink-0 items-center justify-center rounded-full font-display leading-none active:translate-y-px ${
+        white ? "border-2 border-ink bg-white text-ink" : "bg-ink text-white"
+      }`}
     >
       {children}
     </button>

@@ -3,6 +3,7 @@
 브라우저에서 AI 와 두는 오목 (렌주룰). [omok-ai](https://github.com/SnippetSH/omok-ai) 엔진 서빙
 
 - 흑 / 백과 난이도 (HARD · NORMAL · EASY · VERY EASY) 를 골라 시작
+- 블라인드 모드: 돌 색과 수순 번호를 가리고 두는 판 (힌트 3번)
 - AI 가 생각하는 동안 고민 중인 자리와 승률 표시
 - 흑 금수 (3-3 · 4-4 · 장목) 판정, 무르기
 
@@ -32,3 +33,16 @@ server/models/
 
 어느 단계에서나 5목을 완성할 수 있으면 두고, 상대의 5목 자리는 막는다.
 단계의 내용은 엔진 쪽 설정이다: [omok-ai/docs/difficulty_levels.md](https://github.com/SnippetSH/omok-ai/blob/master/docs/difficulty_levels.md).
+
+## 블라인드 모드
+
+시작 화면의 흰 Go 로 시작한다 (검은 Go 는 일반 모드).
+
+- 대국 중에는 모든 돌이 같은 색으로 보이고, 수순 번호와 마지막 수 표시가 없다. 판이 끝나면 전부 보여 준다
+- HINT 를 누르면 그때까지 둔 돌의 색이 내가 다음 수를 둘 때까지 보인다. 한 판에 3번, 내 차례에만 쓸 수 있다
+- 난이도는 두 가지이고, 둘 다 AI 가 VCF 를 읽지 않는다
+
+| 화면 | `level` | AI 가 두는 방식 |
+|---|---|---|
+| HARD | `mcts30` | 탐색 30회 |
+| EASY | `lowest` | 일반 모드의 VERY EASY 와 같다 |

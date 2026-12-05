@@ -4,7 +4,7 @@ import StartScreen from "./components/StartScreen";
 import { FADE_MS, saveLevel, type Level } from "./config";
 import type { Stone } from "./rules";
 
-type View = { view: "start" } | { view: "game"; human: Stone; level: Level };
+type View = { view: "start" } | { view: "game"; human: Stone; level: Level; blind: boolean };
 type Layer = View & { id: number; entering: boolean };
 
 export default function App() {
@@ -21,10 +21,10 @@ export default function App() {
     }, FADE_MS);
   };
 
-  /** 새 판: 고른 난이도는 다음에 고를 때의 기본값으로 기억해 둔다 */
-  const start = (human: Stone, level: Level) => {
-    saveLevel(level);
-    show({ view: "game", human, level });
+  /** 새 판: 고른 난이도는 그 모드에서 다음에 고를 때의 기본값으로 기억해 둔다 */
+  const start = (human: Stone, level: Level, blind: boolean) => {
+    saveLevel(level, blind);
+    show({ view: "game", human, level, blind });
   };
 
   return layers.map((l) => (
@@ -35,6 +35,7 @@ export default function App() {
         <GameScreen
           human={l.human}
           level={l.level}
+          blind={l.blind}
           onHome={() => show({ view: "start" })}
           onRetry={start}
         />

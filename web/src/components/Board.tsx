@@ -20,10 +20,13 @@ type Props = {
   human: Stone;
   /** 지금 사용자가 둘 수 있는지 (내 차례이고 대국 중) */
   canPlay: boolean;
+  /** 돌을 어떻게 그릴지. full: 색 + 수순 번호 + 마지막 수 표시 (기본).
+   * 블라인드 판에서는 hidden: 모든 돌을 같은 회색으로 (색 / 번호 / 마지막 수 표시 없음), colors: 힌트를 쓴 동안 색만 */
+  stones?: "full" | "colors" | "hidden";
   onPlay: (p: number) => void;
 };
 
-export default function Board({ moves, visits, human, canPlay, onPlay }: Props) {
+export default function Board({ moves, visits, human, canPlay, stones = "full", onPlay }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState(0);
@@ -131,18 +134,19 @@ export default function Board({ moves, visits, human, canPlay, onPlay }: Props) 
       const black = k % 2 === 0;
       ctx.beginPath();
       ctx.arc(x, y, r, 0, Math.PI * 2);
-      ctx.fillStyle = black ? "#000000" : "#ffffff";
+      ctx.fillStyle = stones === "hidden" ? "#9b9b9b" : black ? "#000000" : "#ffffff";
       ctx.fill();
       ctx.lineWidth = 1.5;
-      ctx.strokeStyle = "#000000";
+      ctx.strokeStyle = stones === "hidden" ? "#5c5c5c" : "#000000";
       ctx.stroke();
+      if (stones !== "full") return;
       ctx.fillStyle = black ? "#ffffff" : "#000000";
       ctx.font = `${cell / (k >= 99 ? 2.9 : 2.2)}px ${numberFont}`;
       ctx.fillText(String(k + 1), x, y + 1);
     });
 
     // 마지막 수: 초록 테두리
-    if (moves.length) {
+    if (moves.length && stones === "full") {
       const [x, y] = at(moves[moves.length - 1]);
       ctx.beginPath();
       ctx.arc(x, y, r + 1.5, 0, Math.PI * 2);
@@ -176,7 +180,7 @@ export default function Board({ moves, visits, human, canPlay, onPlay }: Props) 
         }
       }
     }
-  }, [size, pad, cell, board, moves, visits, showHover, hoverForbidden, human, fontReady]);
+  }, [size, pad, cell, board, moves, visits, showHover, hoverForbidden, human, fontReady, stones]);
 
   return (
     <div ref={wrapRef} className="w-full overflow-hidden rounded border-2 border-line bg-white">

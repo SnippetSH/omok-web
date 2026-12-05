@@ -19,11 +19,18 @@ GET  /api/info   모델 이름들 / 난이도 / 장치 / 설정
 난이도는 세션을 발급할 때 화면이 정한다: high / mid / low / lowest (omok-ai/docs/difficulty_levels.md, engine.AI.LEVELS).
 판 도중에는 바꿀 수 없다 (세션에 적힌 값만 쓴다).
 
+블라인드. 돌 색과 수순 번호를 가리고 두는 판이다 (가리는 것은 화면이 한다. 서버가 주고받는 내용은 같다).
+세션을 발급할 때 blind 로 정하고, 난이도는 VCF 를 끈 두 가지만 된다: lowest / mcts30 (BLIND_LEVELS).
+힌트 (그때까지 둔 돌의 색을 내 다음 수 전까지 보여 주기) 는 한 판에 HINTS 번까지이고, 쓴 횟수를 세션에 적는다 (hints).
+
 세션 (판 기록). 화면이 판을 새로 그릴 때마다 (Go → 돌 고르기, 새 판) 세션을 하나 발급받는다 = 세션 하나가 한 판.
 대국 자체는 여전히 요청에 실린 수순만으로 진행하고, 서버는 세션별 현재 판을 sqlite 에 적어 두기만 한다.
 그래서 기록이 실패하거나 세션이 없어도 대국은 그대로 된다.
-POST /api/session        {"human": 1 | -1, "level": "high"}  → {"session": "...", "level": "high"}
-                         사람의 돌 색 (1 흑 / -1 백) 과 난이도 (없으면 high)
+POST /api/session        {"human": 1 | -1, "level": "high", "blind": false, "player": "..."}  → {"session": "...", "level": "high", "blind": false}
+                         사람의 돌 색 (1 흑 / -1 백), 난이도 (없으면 high), 블라인드 여부 (없으면 false),
+                         플레이어 id (없어도 된다). 화면이 브라우저마다 하나씩 무작위로 만들어 저장해 둔 값이다.
+                         로그인이 아니라 브라우저 단위 구분이라, 브라우저를 바꾸거나 저장 데이터를 지우면 다른 플레이어가 된다
+POST /api/session/{id}/hint   → {"hints": 1, "left": 2}             블라인드 판에서 힌트를 한 번 썼다고 적는다 (다 썼으면 409)
 PUT  /api/session/{id}   {"moves": [...]}   → {"ok": true}          AI 를 부르지 않고 바뀐 판만 알린다 (사람 수로 끝난 판 / 무르기)
 /api/move 에 session 을 실으면 받은 수순과 AI 가 둔 뒤의 수순을 그 세션에 적는다.
 AI 가 승리 수순을 확정한 적이 있으면 (done 의 proven = 1) 그것도 세션에 남긴다 (ai_proven).
@@ -48,6 +55,7 @@ import json
 import os
 import queue
 import random
+import re
 import secrets
 import sqlite3
 import sys
@@ -96,7 +104,10 @@ def init_db() -> None:
                 created_at TEXT NOT NULL,               -- UTC
                 updated_at TEXT NOT NULL,               -- 마지막으로 판이 바뀐 시각 (UTC)
                 model      TEXT NOT NULL,               -- 상대한 모델 (export 폴더 이름). 세션을 발급할 때 무작위로 뽑은 것
-                level      TEXT NOT NULL DEFAULT 'high',-- 난이도: high / mid / low / lowest (engine.AI.LEVELS)
+                level      TEXT NOT NULL DEFAULT 'high',-- 난이도: high / mid / low / lowest / mcts30 (engine.AI.LEVELS)
+                blind      INTEGER NOT NULL DEFAULT 0,  -- 1 = 블라인드 (돌 색 / 수순 번호를 가리고 둔 판)
+                hints      INTEGER NOT NULL DEFAULT 0,  -- 블라인드 판에서 쓴 힌트 횟수 (HINTS 까지)
+                player     TEXT,                        -- 플레이어 id (브라우저마다 하나, 화면이 만든 무작위 값). 모르면 NULL
                 human      INTEGER NOT NULL,            -- 사람의 돌 색: 1 흑 / -1 백
                 moves      TEXT NOT NULL DEFAULT '[]',  -- 현재 수순 (JSON 배열, 인덱스 = y * 15 + x, 흑부터 번갈아)
                 n_moves    INTEGER NOT NULL DEFAULT 0,  -- 현재 수순의 길이
@@ -109,6 +120,13 @@ def init_db() -> None:
             con.execute("ALTER TABLE sessions ADD COLUMN ai_proven INTEGER NOT NULL DEFAULT 0")
         if "level" not in columns:  # 난이도가 생기기 전의 판은 high 와 같은 동작이었다
             con.execute("ALTER TABLE sessions ADD COLUMN level TEXT NOT NULL DEFAULT 'high'")
+        if "blind" not in columns:
+            con.execute("ALTER TABLE sessions ADD COLUMN blind INTEGER NOT NULL DEFAULT 0")
+        if "hints" not in columns:
+            con.execute("ALTER TABLE sessions ADD COLUMN hints INTEGER NOT NULL DEFAULT 0")
+        if "player" not in columns:
+            con.execute("ALTER TABLE sessions ADD COLUMN player TEXT")
+        con.execute("CREATE INDEX IF NOT EXISTS sessions_player ON sessions (player)")  # 플레이어별로 판을 모아 볼 때
         # 승패 집계 규칙. 사실(sessions)만 저장하고 판정은 여기서 하므로, 규칙을 바꿔도 지난 판을 다시 집계할 수 있다.
         # 서버를 띄울 때마다 다시 만든다 (규칙이나 SESSION_IDLE_MINUTES 를 고치면 반영되게)
         idle = f"updated_at < strftime('%Y-%m-%dT%H:%M:%S+00:00', 'now', '-{SESSION_IDLE_MINUTES} minutes')"
@@ -152,6 +170,10 @@ ais: dict[str, AI] = {}  # 모델 이름 → AI. 세션마다 이 중 하나를 
 base: dict[str, dict] = {}  # 모델 이름 → 난이도를 걸기 전의 설정값 (난이도가 건드리는 항목만)
 lock = threading.Lock()  # 모델/탐색은 한 번에 한 요청만
 DEFAULT_LEVEL = "high"
+BLIND_LEVELS = ("lowest", "mcts30")  # 블라인드 판의 난이도: 둘 다 VCF 를 끈다 (5목 완성 / 상대 사 막기만 남는다)
+NORMAL_LEVELS = tuple(level for level in AI.LEVELS if level != "mcts30")  # 블라인드가 아닌 판의 난이도
+PLAYER_ID = re.compile(r"[A-Za-z0-9_-]{8,64}")  # 플레이어 id 의 모양 (화면이 만드는 것은 UUID)
+HINTS = 3  # 블라인드 한 판에 쓸 수 있는 힌트 횟수
 LEVEL_KEYS = sorted({key for settings in AI.LEVELS.values() for key in settings})
 
 
@@ -205,6 +227,8 @@ class MoveRequest(BaseModel):
 class SessionRequest(BaseModel):
     human: int
     level: str = DEFAULT_LEVEL
+    blind: bool = False
+    player: str | None = None
 
 
 class SyncRequest(BaseModel):
@@ -295,14 +319,32 @@ def new_session(req: SessionRequest) -> dict:
     """새 판의 세션을 발급한다 (화면이 판을 그릴 때 한 번). 상대할 모델을 여기서 무작위로 뽑아 난이도와 함께 적는다"""
     if req.human not in (BLACK, WHITE):
         raise HTTPException(400, "human 은 1 (흑) 또는 -1 (백) 입니다")
-    if req.level not in AI.LEVELS:
-        raise HTTPException(400, f"level 은 {' / '.join(AI.LEVELS)} 중 하나입니다")
+    levels = BLIND_LEVELS if req.blind else NORMAL_LEVELS
+    if req.level not in levels:
+        raise HTTPException(400, f"level 은 {' / '.join(levels)} 중 하나입니다")
+    player = req.player or None
+    if player and not PLAYER_ID.fullmatch(player):
+        raise HTTPException(400, "player 는 영문 / 숫자 / - / _ 8 ~ 64 자입니다")
     session, t = secrets.token_urlsafe(16), now()
     model = random.choice(list(ais))
     with db() as con:
-        con.execute("INSERT INTO sessions (id, created_at, updated_at, model, level, human) VALUES (?, ?, ?, ?, ?, ?)",
-                    (session, t, t, model, req.level, req.human))
-    return {"session": session, "level": req.level}  # 어느 모델인지는 알리지 않는다
+        con.execute("INSERT INTO sessions (id, created_at, updated_at, model, level, blind, player, human) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    (session, t, t, model, req.level, int(req.blind), player, req.human))
+    return {"session": session, "level": req.level, "blind": req.blind}  # 어느 모델인지는 알리지 않는다
+
+
+@app.post("/api/session/{session}/hint")
+def use_hint(session: str) -> dict:
+    """블라인드 판에서 힌트를 한 번 썼다고 적는다. 색을 보여 주는 것은 화면이 한다 (수순은 화면이 이미 알고 있다)"""
+    with db() as con:
+        cur = con.execute("UPDATE sessions SET hints = hints + 1 WHERE id = ? AND blind AND hints < ?", (session, HINTS))
+        row = con.execute("SELECT blind, hints FROM sessions WHERE id = ?", (session,)).fetchone()
+    if row is None:
+        raise HTTPException(404, "없는 세션입니다")
+    if not cur.rowcount:
+        raise HTTPException(409, "힌트를 다 썼습니다" if row[0] else "블라인드 판이 아닙니다")
+    return {"hints": row[1], "left": HINTS - row[1]}
 
 
 @app.put("/api/session/{session}")
@@ -316,7 +358,8 @@ def sync_session(session: str, req: SyncRequest) -> dict:
 @app.get("/api/info")
 def info() -> dict:
     ai = next(iter(ais.values()))
-    return {"models": list(ais), "levels": list(AI.LEVELS), "device": ai.device.type,
+    return {"models": list(ais), "levels": list(NORMAL_LEVELS), "blind_levels": list(BLIND_LEVELS), "hints": HINTS,
+            "device": ai.device.type,
             "think_time": THINK_TIME, "temperature": TEMPERATURE}
 
 
