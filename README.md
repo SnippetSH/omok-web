@@ -40,6 +40,20 @@ AI 서버(127.0.0.1:8010)와 화면(http://localhost:5173)이 같이 뜬다. 따
 그 밖의 설정: `OMOK_THINK_TIME` (한 수 탐색 시간, 기본 1.0초), `OMOK_TEMPERATURE` (랜덤성, 기본 0.7).
 화면 쪽 설정(로고 글자, 비웃는 이모티콘이 뜨는 승률)은 `web/src/config.ts`.
 
+## 세션 기록
+
+화면이 판을 새로 그릴 때마다 (Go → 돌 고르기, 새 판) 서버에서 세션을 하나 발급받는다 = 세션 하나가 한 판.
+서버는 세션별 현재 판 (수순 / 승패 / 무르기 횟수 / 사람의 돌 색 / 모델) 을 sqlite 에 적는다.
+파일은 `server/data/omok.sqlite3` (git 에 올리지 않음, 환경 변수 `OMOK_DB` 로 바꿀 수 있다).
+대국은 요청에 실린 수순만으로 진행하므로, 기록이 실패하거나 세션이 없어도 그대로 둘 수 있다.
+
+```sh
+# 최근 5분 안에 판이 바뀐 세션 (= 지금 두고 있는 판)
+sqlite3 -header -column server/data/omok.sqlite3 \
+  "SELECT substr(id,1,6) id, human, n_moves, winner, undos, updated_at FROM sessions
+   WHERE updated_at > strftime('%Y-%m-%dT%H:%M:%S+00:00', 'now', '-5 minutes') ORDER BY updated_at DESC"
+```
+
 ## 규칙 wasm 다시 만들기
 
 `web/src/wasm/` 은 `omok-ai/omok_rules/wasm` 의 빌드 결과물이다. 규칙 엔진이 바뀌면 다시 만든다

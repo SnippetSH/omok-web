@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { requestMove } from "../api";
+import { NO_SESSION, createSession, requestMove, syncSession } from "../api";
 import { RESULT_DELAY, SMIRK_EMOJI, SMIRK_THRESHOLD } from "../config";
 import { BLACK, N, WHITE, boardOf, forbiddenKind, isWin, loadRules, type Stone } from "../rules";
 import Board from "./Board";
@@ -24,6 +24,8 @@ export default function GameScreen({ human, onHome, onRetry }: Props) {
   const [notice, setNotice] = useState("");
   const [modal, setModal] = useState<"quit" | "retry" | "result" | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  // 이 판의 세션. 화면이 만들어질 때 (Go → 돌 고르기, 새 판) 서버에서 발급받는다
+  const session = useRef(NO_SESSION);
   // 내 차례가 된 국면마다의 승률 (수순 길이 → 흑 승률, AI 승리 확정 여부). 무르기로 돌아갈 때 되살린다
   const rated = useRef(new Map<number, { black: number; proven: boolean }>());
 
@@ -44,6 +46,7 @@ export default function GameScreen({ human, onHome, onRetry }: Props) {
       abortRef.current = ac;
       setThinking(true);
       requestMove(
+        session.current,
         current,
         (ev) => {
           if (ac.signal.aborted) return;
@@ -71,8 +74,9 @@ export default function GameScreen({ human, onHome, onRetry }: Props) {
     [finish],
   );
 
-  // 시작: 규칙 wasm 을 불러오고, 내가 백이면 AI 가 먼저 둔다
+  // 시작: 세션을 발급받고 규칙 wasm 을 불러온다. 내가 백이면 AI 가 먼저 둔다
   useEffect(() => {
+    session.current = createSession(human);
     loadRules().then(() => setRulesReady(true));
     if (human === WHITE) askAi([]);
     return () => abortRef.current?.abort();
@@ -103,9 +107,11 @@ export default function GameScreen({ human, onHome, onRetry }: Props) {
     const next = [...moves, p];
     setMoves(next);
     setNotice("");
-    if (isWin(boardOf(next), p)) finish(human);
-    else if (next.length === N * N) finish(0);
-    else askAi(next);
+    const won = isWin(boardOf(next), p);
+    if (won || next.length === N * N) {
+      finish(won ? human : 0);
+      syncSession(session.current, next); // AI 를 부르지 않고 끝난 판: 서버에 마지막 수를 알린다
+    } else askAi(next);
   };
 
   // 무르기: 내 차례였던 국면까지 되돌린다 (AI 의 수 + 내 수). 끝난 판에서도 된다
@@ -117,6 +123,7 @@ export default function GameScreen({ human, onHome, onRetry }: Props) {
     while ((n % 2 === 0 ? BLACK : WHITE) !== human) n--;
     const back = rated.current.get(n);
     setMoves(moves.slice(0, n));
+    syncSession(session.current, moves.slice(0, n));
     setWinner(null);
     setModal(null);
     setNotice("");

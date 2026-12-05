@@ -14,12 +14,47 @@ export type AiEvent =
     }
   | { type: "error"; message: string };
 
+/** 한 판의 세션 id. 발급에 실패하면 null — 서버에 기록만 안 남고 대국은 그대로 된다. */
+export type Session = Promise<string | null>;
+export const NO_SESSION: Session = Promise.resolve(null);
+
+const JSON_HEADERS = { "Content-Type": "application/json" };
+
+/** 새 판의 세션을 발급받는다. 서버가 세션별로 판 상태를 기록한다 (server/main.py). 실패해도 reject 하지 않는다. */
+export function createSession(human: number): Session {
+  return fetch("/api/session", {
+    method: "POST",
+    headers: JSON_HEADERS,
+    body: JSON.stringify({ human }),
+    signal: AbortSignal.timeout(3000), // 서버가 답이 없어도 첫 수가 오래 막히지 않게
+  })
+    .then((res) => (res.ok ? res.json() : null))
+    .then((j: { session?: string } | null) => j?.session ?? null)
+    .catch(() => null);
+}
+
+/** AI 를 부르지 않고 바뀐 판만 서버에 알린다 (내 수로 끝난 판, 무르기). 기록용이라 결과를 기다리지 않는다. */
+export function syncSession(session: Session, moves: number[]): void {
+  void session
+    .then((id) => {
+      if (!id) return;
+      return fetch(`/api/session/${id}`, { method: "PUT", headers: JSON_HEADERS, body: JSON.stringify({ moves }), keepalive: true });
+    })
+    .catch(() => {});
+}
+
 /** 지금까지의 수순을 보내고 AI 의 다음 수를 받는다. 중간 상태는 onEvent 로 온다. */
-export async function requestMove(moves: number[], onEvent: (e: AiEvent) => void, signal: AbortSignal): Promise<void> {
+export async function requestMove(
+  session: Session,
+  moves: number[],
+  onEvent: (e: AiEvent) => void,
+  signal: AbortSignal,
+): Promise<void> {
+  const id = await session;
   const res = await fetch("/api/move", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ moves }),
+    headers: JSON_HEADERS,
+    body: JSON.stringify(id ? { moves, session: id } : { moves }),
     signal,
   });
   if (!res.ok || !res.body) {
