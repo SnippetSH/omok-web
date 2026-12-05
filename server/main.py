@@ -31,6 +31,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import StreamingResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 ROOT = Path(__file__).resolve().parent
@@ -156,3 +157,10 @@ def move(req: MoveRequest) -> StreamingResponse:
 def info() -> dict:
     return {"model": ai.name, "device": ai.device.type, "mcts": ai.use_mcts,
             "think_time": ai.think_time, "temperature": ai.temperature}
+
+
+# 화면 (web 폴더에서 npm run build 한 결과). 있으면 같은 포트로 같이 내보낸다 — 서빙할 때는 이 서버 하나만 띄운다.
+# 없으면 API 만 (개발할 때는 vite 가 화면을 띄우고 /api 를 이 서버로 넘긴다). /api 보다 뒤에 붙여야 한다.
+DIST = ROOT.parent / "web" / "dist"
+if DIST.is_dir():
+    app.mount("/", StaticFiles(directory=DIST, html=True), name="web")

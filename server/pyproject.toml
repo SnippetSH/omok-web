@@ -11,9 +11,10 @@ dependencies = [
     "uvicorn>=0.30",
 ]
 
-# omok-ai/train/pyproject.toml 과 같은 설정: RTX 50 시리즈는 CUDA 12.8 이상 빌드가 필요
+# omok-ai/train/pyproject.toml 과 같은 설정: RTX 50 시리즈는 CUDA 12.8 이상 빌드가 필요.
+# CUDA 인덱스에는 macOS 휠이 없으므로 Windows / Linux 에서만 쓴다 (맥은 PyPI 의 기본 휠 = MPS)
 [tool.uv.sources]
-torch = { index = "pytorch-cu130" }
+torch = [{ index = "pytorch-cu130", marker = "sys_platform == 'win32' or sys_platform == 'linux'" }]
 omok-rules = { path = "../omok-ai/omok_rules/python" }
 
 [[tool.uv.index]]
