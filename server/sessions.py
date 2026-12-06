@@ -6,6 +6,7 @@ import os
 import secrets
 import sqlite3
 from contextlib import contextmanager
+from dataclasses import dataclass, fields
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -95,6 +96,36 @@ def create_session(model: str, level: str, blind: bool, player: str | None, huma
                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                     (session, t, t, model, level, int(blind), player, human))
     return session
+
+@dataclass(frozen=True)
+class SessionRow:
+    """관리자 페이지에 보여 줄 세션 한 줄 (session_results 뷰에서 읽는다)."""
+    id: str
+    player: str | None
+    model: str
+    level: str
+    blind: bool
+    human: int           # 1 흑 / -1 백
+    n_moves: int
+    undos: int
+    hints: int
+    winner: int | None   # 1 흑 / -1 백 / 0 무승부 / None 진행 중
+    result: str | None   # human / ai / draw / None (진행 중이거나 집계에서 빼는 판)
+    forfeit: bool
+    expired: bool
+    created_at: str
+    updated_at: str
+
+
+def query_session() -> list[SessionRow]:
+    """모든 세션을 최근에 바뀐 순서로."""
+    names = [f.name for f in fields(SessionRow)]
+    with db() as con:
+        rows = con.execute(f"SELECT {', '.join(names)} FROM session_results ORDER BY updated_at DESC").fetchall()
+    rows = [dict(zip(names, row)) for row in rows]
+    return [SessionRow(**{**row, "blind": bool(row["blind"]), "forfeit": bool(row["forfeit"]),
+                          "expired": bool(row["expired"])}) for row in rows]
+
 
 
 def session_ai(session: str) -> tuple[str, str] | None:

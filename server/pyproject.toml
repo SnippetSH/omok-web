@@ -5,6 +5,7 @@ description = "omok-web local AI server (FastAPI) on top of the omok-ai engine"
 requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.115",
+    "itsdangerous>=2.2.0",
     "numpy>=2.0",
     "omok-rules",
     "torch>=2.9",

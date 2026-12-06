@@ -11,6 +11,9 @@ export default defineConfig({
     host: "127.0.0.1",
     port: Number(env.OMOK_WEB_PORT ?? 5173),
     strictPort: true,
-    proxy: { "/api": `http://127.0.0.1:${env.OMOK_API_PORT ?? 8010}` },
+    proxy: {
+      "/api": `http://127.0.0.1:${env.OMOK_API_PORT ?? 8010}`,
+      "/query": `http://127.0.0.1:${env.OMOK_API_PORT ?? 8010}`,  // 관리자 페이지 (server/admin_page.py)
+    },
   },
 });
