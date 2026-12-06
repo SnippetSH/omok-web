@@ -46,3 +46,9 @@ server/models/
 |---|---|---|
 | HARD | `mcts30` | 탐색 30회 |
 | EASY | `lowest` | 일반 모드의 VERY EASY 와 같다 |
+
+## 문서
+
+- [docs/server.md](docs/server.md): 실행 방법, 환경 변수, 모델 고르기, 코드 구성
+- [docs/api.md](docs/api.md): 서버 API
+- [docs/sessions.md](docs/sessions.md): 세션 기록, 수순 검사, 종료 / 재개, 승패 집계

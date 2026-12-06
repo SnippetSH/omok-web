@@ -3,10 +3,10 @@ dist/
 .venv/
 __pycache__/
 *.tsbuildinfo
-# 모델 가중치는 직접 넣는다 (server/main.py 의 find_model_dir 참고)
+# 모델 가중치는 직접 넣는다 (docs/server.md 의 모델 고르기 참고)
 server/models/
-docs
-# 세션 기록 (sqlite). server/main.py 의 OMOK_DB 참고
+docs/ui-reference
+# 세션 기록 (sqlite). docs/sessions.md 참고
 server/data/
 # 실험 기록 (자가 대국 결과 등)
 scratch/
