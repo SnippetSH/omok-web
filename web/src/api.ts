@@ -50,9 +50,13 @@ export function createSession(human: number, level: string, blind: boolean): Ses
     .catch(() => null);
 }
 
-/** AI 를 부르지 않고 바뀐 판만 서버에 알린다 (내 수로 끝난 판, 무르기). 기록용이라 결과를 기다리지 않는다. */
+/** 보내는 중인 판 알림. 서버가 판을 한 걸음씩만 받으므로 requestMove 는 이것이 끝난 뒤에 보낸다. */
+let syncing: Promise<unknown> = Promise.resolve();
+
+/** AI 를 부르지 않고 바뀐 판만 서버에 알린다 (내 수로 끝난 판, 무르기). 결과는 기다리지 않는다. */
 export function syncSession(session: Session, moves: number[]): void {
-  void session
+  syncing = syncing
+    .then(() => session)
     .then((id) => {
       if (!id) return;
       return fetch(`/api/session/${id}`, { method: "PUT", headers: JSON_HEADERS, body: JSON.stringify({ moves }), keepalive: true });
@@ -81,6 +85,7 @@ export async function requestMove(
   signal: AbortSignal,
 ): Promise<void> {
   const id = await session;
+  await syncing;
   const res = await fetch("/api/move", {
     method: "POST",
     headers: JSON_HEADERS,
