@@ -1,9 +1,19 @@
 /** 시작화면 로고 글자 */
 export const LOGO_TEXT = "OMO";
 
-/** AI 승률이 이 값 이상이면 (또는 AI 승리가 확정되면) 보드 위에 비웃는 이모티콘을 띄운다 */
-export const SMIRK_THRESHOLD = 0.9;
-export const SMIRK_EMOJI = "😏";
+/** AI 가 유리해지면 보드 위에 띄우는 약올리는 이모티콘. 유리할수록 단계가 올라간다 */
+export const TAUNT_RATES = [ // AI 승률이 rate 이상일 때. 높은 것부터 적는다 (먼저 맞는 것을 쓴다)
+  { rate: 0.92, emoji: "😜" },
+  { rate: 0.85, emoji: "😏" },
+] as const;
+/** AI 가 승리 수순을 찾았을 때 (승률보다 먼저 본다), 그리고 AI 가 이긴 뒤 */
+export const TAUNT_PROVEN = "🥱";
+/** 지금 띄울 이모티콘 (없으면 null). aiRate: AI 승률 (모르면 null), proven: AI 가 승리 수순을 찾았는지 */
+export function tauntEmoji(aiRate: number | null, proven: boolean): string | null {
+  if (proven) return TAUNT_PROVEN;
+  if (aiRate === null) return null;
+  return TAUNT_RATES.find((t) => aiRate >= t.rate)?.emoji ?? null;
+}
 
 /** 모달 여닫기 / 화면 전환 페이드 시간 (ms). index.css 의 --animate-fade-in 과 같은 값으로 둔다 */
 export const FADE_MS = 200;

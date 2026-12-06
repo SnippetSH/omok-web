@@ -8,3 +8,5 @@ server/models/
 docs
 # 세션 기록 (sqlite). server/main.py 의 OMOK_DB 참고
 server/data/
+# 실험 기록 (자가 대국 결과 등)
+scratch/

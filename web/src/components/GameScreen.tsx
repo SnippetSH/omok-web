@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { NO_SESSION, createSession, recordHint, requestMove, syncSession } from "../api";
-import { HINTS, RESULT_DELAY, SMIRK_EMOJI, SMIRK_THRESHOLD, levelLabel, type Level } from "../config";
+import { HINTS, RESULT_DELAY, TAUNT_PROVEN, levelLabel, tauntEmoji, type Level } from "../config";
 import { BLACK, N, WHITE, boardOf, forbiddenKind, isWin, loadRules, type Stone } from "../rules";
 import Board from "./Board";
 import NewGameModal from "./NewGameModal";
@@ -154,7 +154,7 @@ export default function GameScreen({ human, level, blind, onHome, onRetry }: Pro
 
   const aiRate = black === null ? null : human === BLACK ? 1 - black : black;
   const aiWon = winner === -human;
-  const smirk = winner === null ? aiProven || (aiRate !== null && aiRate >= SMIRK_THRESHOLD) : aiWon;
+  const taunt = winner === null ? tauntEmoji(aiRate, aiProven) : aiWon ? TAUNT_PROVEN : null;
 
   return (
     <main className="bg-paper flex min-h-dvh justify-center">
@@ -162,9 +162,9 @@ export default function GameScreen({ human, level, blind, onHome, onRetry }: Pro
         <div className="relative flex h-16 items-center justify-between">
           <BackButton onClick={() => setModal("quit")} />
           <div className="pointer-events-none absolute inset-x-0 flex justify-center">
-            {smirk && (
-              <span className="animate-smirk text-[56px] leading-none" role="img" aria-label="AI 가 이길 것 같습니다">
-                {SMIRK_EMOJI}
+            {taunt && ( // key: 단계가 바뀌면 새로 그려서 등장 애니메이션을 다시 돌린다
+              <span key={taunt} className="animate-smirk text-[56px] leading-none" role="img" aria-label="AI 가 이길 것 같습니다">
+                {taunt}
               </span>
             )}
           </div>
@@ -203,7 +203,7 @@ export default function GameScreen({ human, level, blind, onHome, onRetry }: Pro
 
       <Modal open={modal === "result"} onClose={() => setModal(null)}>
         <div className="flex flex-col items-center gap-8">
-          {aiWon && <span className="text-[72px] leading-none">{SMIRK_EMOJI}</span>}
+          {aiWon && <span className="text-[72px] leading-none">{TAUNT_PROVEN}</span>}
           <h2 className={`font-display text-4xl ${winner === human ? "text-win" : "text-white"}`}>
             {winner === human ? "YOU WIN !" : winner === 0 ? "DRAW" : "YOU LOSE"}
           </h2>

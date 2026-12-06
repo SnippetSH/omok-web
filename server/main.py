@@ -215,7 +215,8 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(lifespan=lifespan)
+# 밖에 공개되는 서버라 FastAPI 가 기본으로 여는 API 문서 (/docs, /redoc, /openapi.json) 는 끈다
+app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
 
 class MoveRequest(BaseModel):
