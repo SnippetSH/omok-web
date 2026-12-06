@@ -10,3 +10,5 @@ docs/ui-reference
 server/data/
 # 실험 기록 (자가 대국 결과 등)
 scratch/
+.secret
+.claude/launch.json

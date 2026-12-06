@@ -5,24 +5,31 @@
 """
 from __future__ import annotations
 
+import os
+import secrets
 import asyncio
 import random
 import re
 from contextlib import asynccontextmanager
+from typing import Annotated
 
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import StreamingResponse
+from fastapi import FastAPI, HTTPException, Cookie
+from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from itsdangerous import BadSignature, URLSafeTimedSerializer
 from pydantic import BaseModel, Field
 
 from ai_runner import (BLIND_LEVELS, DEFAULT_LEVEL, NORMAL_LEVELS, TEMPERATURE, THINK_TIME, ais, load_models, pending,
                        pick_ai, think)
 from omok_engine import BLACK, WHITE, N, ROOT, replay
-from sessions import add_hint, create_session, init_db, save_state
+from admin_page import render_admin
+from sessions import add_hint, create_session, init_db, query_session, save_state
 
 PLAYER_ID = re.compile(r"[A-Za-z0-9_-]{8,64}")
 HINTS = 3  # 블라인드 한 판의 힌트 횟수
-
+OMOK_ADMIN_KEY = os.environ.get("OMOK_ADMIN_KEY", "")
+COOKIE_NAME = "omok_query_session"
+COOKIE_MAX_AGE = 60 * 60 * 24 * 7
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -107,6 +114,55 @@ def info() -> dict:
     return {"models": list(ais), "levels": list(NORMAL_LEVELS), "blind_levels": list(BLIND_LEVELS), "hints": HINTS,
             "device": ai.device.type,
             "think_time": THINK_TIME, "temperature": TEMPERATURE}
+
+
+signer = URLSafeTimedSerializer(OMOK_ADMIN_KEY, salt="omok-admin-key")
+def key_ok(can: str) -> bool:
+    return secrets.compare_digest(can.encode(), OMOK_ADMIN_KEY.encode())
+
+def token_ok(token: str) -> bool:
+    try:
+        return signer.loads(token, max_age=COOKIE_MAX_AGE) == "ok"
+    except BadSignature:
+        return False
+
+if OMOK_ADMIN_KEY:
+    @app.get("/query", include_in_schema=False)
+    def query(
+        key: str | None = None,
+        session: Annotated[str | None, Cookie(alias=COOKIE_NAME)] = None
+    ):
+        if key is not None:
+            if not key_ok(key):
+                raise HTTPException(404)
+            
+            res = RedirectResponse("/query", status_code=303)
+            res.set_cookie(
+                COOKIE_NAME, signer.dumps("ok"),
+                max_age=COOKIE_MAX_AGE,
+                httponly=True,
+                secure=True,
+                samesite="lax",
+                path="/query"
+            )
+            return res
+
+        if session is None or not token_ok(session):
+            raise HTTPException(404)
+
+        return HTMLResponse(render_admin(query_session()), headers={"Cache-Control": "no-store"})
+
+
+    @app.api_route(
+        "/query",
+        methods=["POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"],
+        include_in_schema=False,
+    )
+    def query_other_methods():
+        raise HTTPException(404) 
+
+    
+
 
 
 # npm run build 한 화면이 있으면 같은 포트로 내보낸다. /api 보다 뒤에 붙여야 한다
