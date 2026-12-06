@@ -2,9 +2,10 @@
 
 판 상태는 서버가 들고 있지 않는다. 요청마다 수순 전체(moves)를 받아 다시 둬 본 뒤 AI 의 다음 수를 고른다.
 
-POST /api/move  {"moves": [수 인덱스 (y * 15 + x), ...], "session": "...", "level": "..."}   → 한 줄에 JSON 하나씩 (NDJSON) 스트림
-    상대할 모델과 난이도는 세션에 적힌 것을 쓴다. level 은 세션이 없을 때만 본다
-    session 은 없어도 된다 (없으면 기록을 안 하고, 첫 번째 모델이 level (기본 high) 로 둔다)
+POST /api/move  {"moves": [수 인덱스 (y * 15 + x), ...], "session": "..."}   → 한 줄에 JSON 하나씩 (NDJSON) 스트림
+    상대할 모델과 난이도는 세션에 적힌 것을 쓴다.
+    session 은 없어도 된다 (없으면 기록을 안 하고, 첫 번째 모델이 탐색 없는 lowest 로 둔다 — 비싼 탐색은 세션이 있는 판만)
+    탐색을 기다리는 요청이 OMOK_MAX_PENDING (기본 8) 개를 넘으면 503 (Retry-After: 2). 클라이언트가 끊으면 탐색을 멈춘다
     {"type": "eval", "black": 0.52}                  생각을 시작하기 전, 모델 value head 가 본 흑 승률
     {"type": "progress", "visits": {"112": 34, ...}} 탐색 중 0.1초마다, 수 → 방문 횟수 (지금 고민하는 칸)
     {"type": "done", "move": 112, "black": 0.61, "ai": 0.61, "proven": 0, "reason": "...", "winner": null}
@@ -48,12 +49,16 @@ AI 가 승리 수순을 확정한 적이 있으면 (done 의 proven = 1) 그것�
     OMOK_THINK_TIME    한 수 탐색 시간 (초, 기본 1.0)
     OMOK_TEMPERATURE   랜덤성 (기본 0.7, 0 = 항상 1순위). 난이도 low / lowest 는 온도 1 로 덮어쓴다
     OMOK_DB            세션 기록 sqlite 파일 (기본 server/data/omok.sqlite3, git 에 올리지 않음)
+    OMOK_MAX_PENDING   동시에 받아 둘 /api/move 요청 수 (기본 8). 넘치면 503
+
+밖에 공개할 때 (omo.seungh.com). 이 서버는 인증이 없으므로 요청 횟수 제한과 본문 크기 제한, 보안 헤더는
+앞단 (Cloudflare rate limiting, Caddy request_body / header) 이 맡는다. 여기서는 길이 상한 (moves 225개), 대기열 상한, 끊긴 요청 중단만 한다.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import os
-import queue
 import random
 import re
 import secrets
@@ -67,7 +72,7 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 ROOT = Path(__file__).resolve().parent
 TRAIN = ROOT.parent / "omok-ai" / "train"
@@ -169,7 +174,12 @@ def save_state(session: str | None, game: Game, ai_proven: bool = False) -> bool
 ais: dict[str, AI] = {}  # 모델 이름 → AI. 세션마다 이 중 하나를 뽑는다
 base: dict[str, dict] = {}  # 모델 이름 → 난이도를 걸기 전의 설정값 (난이도가 건드리는 항목만)
 lock = threading.Lock()  # 모델/탐색은 한 번에 한 요청만
+# 탐색을 기다릴 수 있는 요청 수 (지금 두는 것 포함). 넘치면 503 으로 바로 거절한다 — 밖에 공개된 서버라
+# /api/move 를 쏟아부어 다른 사람의 수까지 멈추게 하거나 요청 스레드를 다 잡아먹는 것을 막는다
+MAX_PENDING = int(os.environ.get("OMOK_MAX_PENDING", "8"))
+pending = threading.BoundedSemaphore(MAX_PENDING)
 DEFAULT_LEVEL = "high"
+NO_SESSION_LEVEL = "lowest"  # 세션 없는 /api/move 의 난이도. 비싼 탐색은 세션을 발급받은 판에서만 (세션 발급은 rate limit 에 걸린다)
 BLIND_LEVELS = ("lowest", "mcts30")  # 블라인드 판의 난이도: 둘 다 VCF 를 끈다 (5목 완성 / 상대 사 막기만 남는다)
 NORMAL_LEVELS = tuple(level for level in AI.LEVELS if level != "mcts30")  # 블라인드가 아닌 판의 난이도
 PLAYER_ID = re.compile(r"[A-Za-z0-9_-]{8,64}")  # 플레이어 id 의 모양 (화면이 만드는 것은 UUID)
@@ -177,9 +187,9 @@ HINTS = 3  # 블라인드 한 판에 쓸 수 있는 힌트 횟수
 LEVEL_KEYS = sorted({key for settings in AI.LEVELS.values() for key in settings})
 
 
-def pick_ai(session: str | None, level: str | None) -> tuple[AI, str]:
-    """이 요청에서 둘 AI 와 난이도. 세션에 적힌 모델 / 난이도가 먼저다 (판 도중에 바뀌지 않게).
-    세션이 없거나 모르는 세션이면 첫 번째 모델과 요청의 level"""
+def pick_ai(session: str | None) -> tuple[AI, str]:
+    """이 요청에서 둘 AI 와 난이도. 세션에 적힌 모델 / 난이도를 쓴다 (판 도중에 바뀌지 않게).
+    세션이 없거나 모르는 세션이면 첫 번째 모델과 NO_SESSION_LEVEL (탐색 없음)"""
     if session:
         try:
             with db() as con:
@@ -190,7 +200,7 @@ def pick_ai(session: str | None, level: str | None) -> tuple[AI, str]:
         # 서버를 다시 띄우며 모델을 바꿨으면 그 세션의 모델이 없을 수 있다
         if row and row[0] in ais and row[1] in AI.LEVELS:
             return ais[row[0]], row[1]
-    return next(iter(ais.values())), level if level in AI.LEVELS else DEFAULT_LEVEL
+    return next(iter(ais.values())), NO_SESSION_LEVEL
 
 
 def apply_level(ai: AI, level: str) -> None:
@@ -220,9 +230,9 @@ app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None
 
 
 class MoveRequest(BaseModel):
-    moves: list[int]
-    session: str | None = None
-    level: str | None = None
+    moves: list[int] = Field(max_length=N * N)  # 판은 225칸. 더 긴 배열은 파싱 단계에서 422 로 자른다
+    session: str | None = Field(default=None, max_length=64)
+    level: str | None = Field(default=None, max_length=16)  # 예전 화면이 보내던 값. 지금은 보지 않는다 (세션의 난이도만 쓴다)
 
 
 class SessionRequest(BaseModel):
@@ -233,7 +243,7 @@ class SessionRequest(BaseModel):
 
 
 class SyncRequest(BaseModel):
-    moves: list[int]
+    moves: list[int] = Field(max_length=N * N)
 
 
 def replay(moves: list[int], finished_ok: bool = False) -> Game:
@@ -258,20 +268,40 @@ def black_rate(rate: float, side: int) -> float:
     return rate if side == BLACK else 1.0 - rate
 
 
+class Cancelled(Exception):
+    """클라이언트가 응답을 기다리지 않고 끊었다. 탐색 중이면 progress 콜백에서 던져 탐색을 중단한다"""
+
+
 def think(game: Game, ai: AI, level: str, session: str | None = None):
-    """ai 가 level 난이도로 수를 고르면서 중간 상태를 NDJSON 으로 흘려보낸다. session 이 있으면 AI 가 둔 뒤의 판을 적는다"""
-    events: queue.Queue = queue.Queue()
+    """ai 가 level 난이도로 수를 고르는 작업 스레드를 바로 띄우고, 중간 상태를 NDJSON 으로 흘려보내는 async 제너레이터를 돌려준다.
+    session 이 있으면 AI 가 둔 뒤의 판을 적는다. 이벤트 루프 안에서 (async 엔드포인트에서) 불러야 한다.
+    pending 슬롯 하나를 쥔 채 불린다. 슬롯은 작업 스레드가 끝나며 놓는다 — 스레드를 여기서 바로 띄우므로
+    제너레이터가 한 번도 읽히지 않고 버려져도 (응답 시작 전에 끊김) 슬롯이 새지 않는다.
+    클라이언트가 끊으면 (제너레이터가 닫히면) 작업 스레드에 알려 탐색을 멈춘다 — 끊고 다시 보내는 요청으로 CPU 를 태우지 못하게"""
+    loop = asyncio.get_running_loop()
+    events: asyncio.Queue = asyncio.Queue()
+    cancelled = threading.Event()
+
+    def emit(event: dict | None) -> None:
+        loop.call_soon_threadsafe(events.put_nowait, event)
+
+    def progress(visits: dict) -> None:
+        if cancelled.is_set():
+            raise Cancelled()
+        emit({"type": "progress", "visits": visits})
 
     def work() -> None:
         try:
             with lock:
+                if cancelled.is_set():  # 기다리는 동안 끊었으면 탐색을 시작하지 않는다
+                    raise Cancelled()
                 me = game.to_move
                 apply_level(ai, level)
                 if game.moves:
                     value = ai.evaluate(game)[1]
                     if value is not None:
-                        events.put({"type": "eval", "black": black_rate(value, me)})
-                ai.on_progress = lambda visits: events.put({"type": "progress", "visits": visits})
+                        emit({"type": "eval", "black": black_rate(value, me)})
+                ai.on_progress = progress
                 try:
                     move = ai.choose(game)
                 finally:
@@ -293,25 +323,42 @@ def think(game: Game, ai: AI, level: str, session: str | None = None):
                 else:                               # 확정 수 (상대 사 막기 등): 둔 뒤의 판을 모델로 평가
                     value = ai.evaluate(game)[1]    # 사람 차례 기준
                     rate = 0.5 if value is None else 1.0 - value
-                events.put({"type": "done", "move": move, "black": black_rate(rate, me), "ai": rate,
-                            "proven": proven, "reason": reason, "winner": game.winner})
+                emit({"type": "done", "move": move, "black": black_rate(rate, me), "ai": rate,
+                      "proven": proven, "reason": reason, "winner": game.winner})
                 save_state(session, game, ai_proven=proven == 1)
-        except Exception as e:  # 스트림 도중이라 HTTP 상태로는 못 알린다
-            events.put({"type": "error", "message": f"{type(e).__name__}: {e}"})
+        except Cancelled:
+            pass
+        except Exception as e:  # 스트림 도중이라 HTTP 상태로는 못 알린다. 자세한 내용은 밖에 내보내지 않고 로그에만
+            print(f"AI 오류 ({session}): {type(e).__name__}: {e}")
+            emit({"type": "error", "message": f"AI 오류 ({type(e).__name__})"})
         finally:
-            events.put(None)
+            pending.release()
+            emit(None)
+
+    async def drain():
+        try:
+            while (event := await events.get()) is not None:
+                yield json.dumps(event, ensure_ascii=False) + "\n"
+        finally:
+            cancelled.set()  # 다 보냈으면 아무 일도 없고, 중간에 끊겼으면 작업 스레드가 다음 progress 에서 멈춘다
 
     threading.Thread(target=work, daemon=True).start()
-    while (event := events.get()) is not None:
-        yield json.dumps(event, ensure_ascii=False) + "\n"
+    return drain()
 
 
 @app.post("/api/move")
-def move(req: MoveRequest) -> StreamingResponse:
+async def move(req: MoveRequest) -> StreamingResponse:
     game = replay(req.moves)
-    save_state(req.session, game)  # 사람이 방금 둔 수까지
-    ai, level = pick_ai(req.session, req.level)
-    return StreamingResponse(think(game, ai, level, req.session), media_type="application/x-ndjson",
+    if not pending.acquire(blocking=False):
+        raise HTTPException(503, "AI 가 바쁩니다. 잠시 뒤 다시 시도해 주세요", headers={"Retry-After": "2"})
+    try:
+        await asyncio.to_thread(save_state, req.session, game)  # 사람이 방금 둔 수까지 (sqlite 는 루프 밖에서)
+        ai, level = await asyncio.to_thread(pick_ai, req.session)
+        stream = think(game, ai, level, req.session)  # 여기서부터는 작업 스레드가 슬롯을 책임진다
+    except BaseException:
+        pending.release()
+        raise
+    return StreamingResponse(stream, media_type="application/x-ndjson",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 

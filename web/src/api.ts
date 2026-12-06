@@ -71,7 +71,8 @@ export function recordHint(session: Session): void {
 }
 
 /** 지금까지의 수순을 보내고 AI 의 다음 수를 받는다. 중간 상태는 onEvent 로 온다.
- * 난이도는 세션에 적힌 것이 쓰인다. level 은 세션을 못 받았을 때만 서버가 본다. */
+ * 난이도는 세션에 적힌 것이 쓰인다. 세션을 못 받았으면 서버는 탐색 없는 가장 쉬운 단계로 둔다 (level 은 서버가 더 보지 않는다).
+ * 서버가 바쁘면 503 — 그 detail 이 그대로 오류 메시지가 된다. */
 export async function requestMove(
   session: Session,
   level: string,
